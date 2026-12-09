@@ -264,12 +264,12 @@ public class JsonApiManagerTest extends UnitWebappTestCase {
     public void test_JsonRequestParams_similarDocHash() {
         MockletServletContextImpl servletContext = new MockletServletContextImpl("/fess");
         MockletHttpServletRequestImpl request = new MockletHttpServletRequestImpl(servletContext, "/json");
-        request.setParameter("sdh", "abc123");
+        request.setParameter("collapse_group", "abc123");
 
         FessConfig fessConfig = ComponentUtil.getFessConfig();
         JsonApiManager.JsonRequestParams params = new JsonApiManager.JsonRequestParams(request, fessConfig);
 
-        assertEquals("abc123", params.getSimilarDocHash());
+        assertEquals("abc123", params.getCollapseGroup());
     }
 
     @Test

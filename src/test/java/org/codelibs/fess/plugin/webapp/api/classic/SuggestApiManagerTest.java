@@ -252,7 +252,7 @@ public class SuggestApiManagerTest extends UnitWebappTestCase {
         }
 
         try {
-            params.getSimilarDocHash();
+            params.getCollapseGroup();
             fail("Expected UnsupportedOperationException");
         } catch (UnsupportedOperationException e) {
             // Expected

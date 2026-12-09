@@ -340,7 +340,7 @@ public class SuggestApiManager extends ClassicJsonApiManager {
         }
 
         @Override
-        public String getSimilarDocHash() {
+        public String getCollapseGroup() {
             throw new UnsupportedOperationException();
         }
 
