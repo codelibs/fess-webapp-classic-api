@@ -84,6 +84,9 @@ public class SuggestApiManager extends ClassicJsonApiManager {
     @Override
     public void process(final HttpServletRequest request, final HttpServletResponse response, final FilterChain chain)
             throws IOException, ServletException {
+        if (refuseAnonymous(request, response, true)) {
+            return;
+        }
         final FessConfig fessConfig = ComponentUtil.getFessConfig();
         if (!fessConfig.isAcceptedSearchReferer(request.getHeader("referer"))) {
             writeJsonResponse(99, StringUtil.EMPTY, "Referer is invalid.");

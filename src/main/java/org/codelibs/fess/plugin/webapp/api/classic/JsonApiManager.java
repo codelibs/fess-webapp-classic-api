@@ -110,7 +110,13 @@ public class JsonApiManager extends ClassicJsonApiManager {
     @Override
     public void process(final HttpServletRequest request, final HttpServletResponse response, final FilterChain chain)
             throws IOException, ServletException {
-        switch (getFormatType(request)) {
+        final FormatType formatType = getFormatType(request);
+        // Only the ping and an unknown type are answered without a login.
+        if (formatType != FormatType.PING && formatType != FormatType.OTHER
+                && refuseAnonymous(request, response, formatType != FormatType.FAVORITE && formatType != FormatType.FAVORITES)) {
+            return;
+        }
+        switch (formatType) {
         case SEARCH:
             processSearchRequest(request, response, chain);
             break;
