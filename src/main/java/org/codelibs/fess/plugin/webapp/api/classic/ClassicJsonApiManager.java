@@ -33,11 +33,13 @@ import org.codelibs.core.CoreLibConstants;
 import org.codelibs.core.lang.StringUtil;
 import org.codelibs.fess.Constants;
 import org.codelibs.fess.api.BaseApiManager;
+import org.codelibs.fess.app.service.AccessTokenService;
 import org.codelibs.fess.exception.InvalidAccessTokenException;
 import org.codelibs.fess.util.ComponentUtil;
 import org.lastaflute.web.util.LaRequestUtil;
 import org.lastaflute.web.util.LaResponseUtil;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
@@ -60,6 +62,65 @@ public abstract class ClassicJsonApiManager extends BaseApiManager {
      * The MIME type for JSON responses.
      */
     protected String mimeType = "application/json";
+
+    /**
+     * Refuses an anonymous caller while {@code login.required} is on, as the v1 and v2 APIs do.
+     *
+     * <p>A registered, unexpired access token stands in for the login on the endpoints where the token
+     * decides what the caller sees: search, scroll, suggest, labels and popular words. The favorites
+     * act for a signed-in user.</p>
+     *
+     * @param request the incoming request
+     * @param response the response to refuse the request with
+     * @param acceptsToken true if an access token may stand in for the login
+     * @return true if the request was refused and the response has been written
+     */
+    protected boolean refuseAnonymous(final HttpServletRequest request, final HttpServletResponse response, final boolean acceptsToken) {
+        if (!isLoginRequired() || isLoggedIn() || acceptsToken && hasValidAccessToken(request)) {
+            return false;
+        }
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        writeJsonResponse(1, null, "Login required.");
+        return true;
+    }
+
+    /**
+     * Returns whether {@code login.required} is on.
+     *
+     * @return true if it is
+     */
+    protected boolean isLoginRequired() {
+        return ComponentUtil.getFessConfig().isLoginRequired();
+    }
+
+    /**
+     * Returns whether a user is logged in to the current session.
+     *
+     * @return true if one is
+     */
+    protected boolean isLoggedIn() {
+        return ComponentUtil.getFessLoginAssist().getSavedUserBean().isPresent();
+    }
+
+    /**
+     * Returns whether the request carries a registered, unexpired access token.
+     *
+     * @param request the incoming request
+     * @return true if it does
+     */
+    protected boolean hasValidAccessToken(final HttpServletRequest request) {
+        if (StringUtil.isBlank(ComponentUtil.getAccessTokenHelper().getAccessTokenFromRequest(request))) {
+            return false;
+        }
+        try {
+            return ComponentUtil.getComponent(AccessTokenService.class).getTokenPermissions(request).isPresent();
+        } catch (final InvalidAccessTokenException e) {
+            if (logger.isDebugEnabled()) {
+                logger.debug("The access token was refused.", e);
+            }
+            return false;
+        }
+    }
 
     /**
      * Writes a JSON response with the specified status, body, and exception.
