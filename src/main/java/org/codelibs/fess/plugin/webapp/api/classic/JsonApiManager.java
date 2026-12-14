@@ -103,8 +103,7 @@ public class JsonApiManager extends ClassicJsonApiManager {
             }
         }
 
-        final String servletPath = request.getServletPath();
-        return servletPath.startsWith(pathPrefix);
+        return isUnderPathPrefix(request.getServletPath());
     }
 
     @Override

@@ -77,8 +77,7 @@ public class SuggestApiManager extends ClassicJsonApiManager {
 
     @Override
     public boolean matches(final HttpServletRequest request) {
-        final String servletPath = request.getServletPath();
-        return servletPath.startsWith(pathPrefix);
+        return isUnderPathPrefix(request.getServletPath());
     }
 
     @Override

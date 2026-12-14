@@ -64,6 +64,18 @@ public class SuggestApiManagerTest extends UnitWebappTestCase {
     }
 
     @Test
+    public void test_matches_exactPathAndBelow() {
+        SuggestApiManager suggestApiManager = getComponent("suggestApiManager");
+        MockletServletContextImpl servletContext = new MockletServletContextImpl("/fess");
+        for (String path : new String[] { "/suggest", "/suggest/", "/suggest/sub" }) {
+            assertTrue(path, suggestApiManager.matches(new MockletHttpServletRequestImpl(servletContext, path)));
+        }
+        for (String path : new String[] { "/suggestx", "/suggestx/sub", "/api/suggest" }) {
+            assertFalse(path, suggestApiManager.matches(new MockletHttpServletRequestImpl(servletContext, path)));
+        }
+    }
+
+    @Test
     public void test_pathPrefix() {
         SuggestApiManager suggestApiManager = getComponent("suggestApiManager");
         assertEquals("/suggest", suggestApiManager.getPathPrefix());

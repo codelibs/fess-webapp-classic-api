@@ -64,6 +64,17 @@ public abstract class ClassicJsonApiManager extends BaseApiManager {
     protected String mimeType = "application/json";
 
     /**
+     * Tells whether a path is the path prefix of this manager or below it. A bare prefix comparison would also take
+     * "/jsonx", which the path-based filters of Fess, such as the bot challenge, do not treat as this API.
+     *
+     * @param path the servlet path of the request
+     * @return true if the path belongs to this manager
+     */
+    protected boolean isUnderPathPrefix(final String path) {
+        return path.equals(pathPrefix) || path.startsWith(pathPrefix + "/");
+    }
+
+    /**
      * Refuses an anonymous caller while {@code login.required} is on, as the v1 and v2 APIs do.
      *
      * <p>A registered, unexpired access token stands in for the login on the endpoints where the token

@@ -78,6 +78,26 @@ public class JsonApiManagerTest extends UnitWebappTestCase {
     }
 
     @Test
+    public void test_matches_exactPathAndBelow() {
+        JsonApiManager jsonApiManager = getComponent("jsonApiManager");
+        ComponentUtil.setFessConfig(new FessConfig.SimpleImpl() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public boolean isWebApiJson() {
+                return true;
+            }
+        });
+        MockletServletContextImpl servletContext = new MockletServletContextImpl("/fess");
+        for (String path : new String[] { "/json", "/json/", "/json/sub" }) {
+            assertTrue(path, jsonApiManager.matches(new MockletHttpServletRequestImpl(servletContext, path)));
+        }
+        for (String path : new String[] { "/jsonx", "/jsonx/sub", "/api/json" }) {
+            assertFalse(path, jsonApiManager.matches(new MockletHttpServletRequestImpl(servletContext, path)));
+        }
+    }
+
+    @Test
     public void test_pathPrefix() {
         JsonApiManager jsonApiManager = getComponent("jsonApiManager");
         assertEquals("/json", jsonApiManager.getPathPrefix());
