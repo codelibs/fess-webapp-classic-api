@@ -167,6 +167,10 @@ public class JsonApiManager extends ClassicJsonApiManager {
             return;
         }
 
+        if (refuseLongQuery(request)) {
+            return;
+        }
+
         final StringBuilder buf = new StringBuilder(1000);
         request.setAttribute(Constants.SEARCH_LOG_ACCESS_TYPE, Constants.SEARCH_LOG_ACCESS_TYPE_JSON);
         final JsonRequestParams params = new JsonRequestParams(request, fessConfig);
@@ -238,6 +242,24 @@ public class JsonApiManager extends ClassicJsonApiManager {
     }
 
     /**
+     * Refuses a search whose keyword is longer than {@code api.param.max.length}, the limit of the v2 API.
+     * The response is the error response of this API, with a message that names the parameter and the limit,
+     * not the value.
+     *
+     * @param request the HTTP servlet request
+     * @return true if the keyword is too long and the response has been written
+     */
+    protected boolean refuseLongQuery(final HttpServletRequest request) {
+        try {
+            V2ParamValidator.checkMaxLength(request.getParameter("q"), ComponentUtil.getFessConfig().getApiParamMaxLengthOrDefault(), "q");
+            return false;
+        } catch (final InvalidRequestParameterException e) {
+            writeJsonResponse(1, null, e.getMessage());
+            return true;
+        }
+    }
+
+    /**
      * Processes search requests and returns search results in JSON format.
      * Handles query processing, result formatting, faceting, and related content.
      *
@@ -246,6 +268,10 @@ public class JsonApiManager extends ClassicJsonApiManager {
      * @param chain the filter chain
      */
     protected void processSearchRequest(final HttpServletRequest request, final HttpServletResponse response, final FilterChain chain) {
+        if (refuseLongQuery(request)) {
+            return;
+        }
+
         final SearchHelper searchHelper = ComponentUtil.getSearchHelper();
         final FessConfig fessConfig = ComponentUtil.getFessConfig();
         final RelatedQueryHelper relatedQueryHelper = ComponentUtil.getRelatedQueryHelper();

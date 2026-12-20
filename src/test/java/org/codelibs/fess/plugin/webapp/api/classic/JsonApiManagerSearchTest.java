@@ -40,6 +40,8 @@ import org.junit.jupiter.api.TestInfo;
  */
 public class JsonApiManagerSearchTest extends UnitWebappTestCase {
 
+    private static final int MAX_LENGTH = 10;
+
     @Override
     protected boolean isSuppressTestCaseTransaction() {
         return true;
@@ -96,17 +98,37 @@ public class JsonApiManagerSearchTest extends UnitWebappTestCase {
                 manager.body.contains("\"partial\":false,\"timed_out\":false,\"shard_failed\":false"));
     }
 
+    @Test
+    public void test_processSearchRequest_refusesAKeywordOverTheLimit() {
+        final CapturingJsonApiManager manager = search("a".repeat(MAX_LENGTH + 1), data -> {});
+        assertEquals("status", 1, manager.status);
+        assertEquals("q exceeds the maximum length of " + MAX_LENGTH, manager.body);
+        assertFalse("the search must not run", manager.searched);
+    }
+
+    @Test
+    public void test_processSearchRequest_servesAKeywordAtTheLimit() {
+        final CapturingJsonApiManager manager = search("a".repeat(MAX_LENGTH), data -> {});
+        assertEquals("status", 0, manager.status);
+        assertTrue(manager.searched);
+    }
+
     private CapturingJsonApiManager search(final Consumer<SearchRenderData> result) {
+        return search("fess", result);
+    }
+
+    private CapturingJsonApiManager search(final String q, final Consumer<SearchRenderData> result) {
+        final CapturingJsonApiManager manager = new CapturingJsonApiManager();
         ComponentUtil.register(new SearchHelper() {
             @Override
             public void search(final SearchRequestParams params, final SearchRenderData data, final OptionalThing<FessUserBean> userBean) {
+                manager.searched = true;
                 data.setDocumentItems(List.of());
                 result.accept(data);
             }
         }, "searchHelper");
         final MockletHttpServletRequestImpl request = new MockletHttpServletRequestImpl(new MockletServletContextImpl("/fess"), "/json");
-        request.setParameter("q", "fess");
-        final CapturingJsonApiManager manager = new CapturingJsonApiManager();
+        request.setParameter("q", q);
         manager.processSearchRequest(request, null, null);
         return manager;
     }
@@ -118,6 +140,8 @@ public class JsonApiManagerSearchTest extends UnitWebappTestCase {
         private int status = -1;
 
         private String body;
+
+        private boolean searched;
 
         @Override
         protected void writeJsonResponse(final int status, final String body, final String errMsg) {
@@ -132,6 +156,11 @@ public class JsonApiManagerSearchTest extends UnitWebappTestCase {
      */
     private static class StubFessConfig extends FessConfig.SimpleImpl {
         private static final long serialVersionUID = 1L;
+
+        @Override
+        public int getApiParamMaxLengthOrDefault() {
+            return MAX_LENGTH;
+        }
 
         @Override
         public Integer getPagingSearchPageStartAsInteger() {
