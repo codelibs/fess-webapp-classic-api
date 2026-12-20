@@ -15,6 +15,7 @@
  */
 package org.codelibs.fess.plugin.webapp.api.classic;
 
+import java.util.List;
 import java.util.Map;
 
 import org.codelibs.fess.api.WebApiManagerFactory;
@@ -63,6 +64,11 @@ public class JsonApiManagerScrollTest extends UnitWebappTestCase {
             public int getApiParamMaxLengthOrDefault() {
                 return MAX_LENGTH;
             }
+
+            @Override
+            public String getIndexFieldTag() {
+                return "tag";
+            }
         });
         ComponentUtil.register(new WebApiManagerFactory(), "webApiManagerFactory");
         super.setUp(testInfo);
@@ -83,20 +89,35 @@ public class JsonApiManagerScrollTest extends UnitWebappTestCase {
         assertEquals("status", -1, manager.status);
     }
 
+    @Test
+    public void test_processScrollSearchRequest_omitsTheRawTagField() {
+        final CapturingJsonApiManager manager = scroll("fess", Map.of("title", "a", "tag", List.of("dGFnMQ:b3duZXI")));
+        assertEquals("{\"title\":\"a\"}\n", manager.output);
+    }
+
     private CapturingJsonApiManager scroll(final String q) {
+        return scroll(q, null);
+    }
+
+    private CapturingJsonApiManager scroll(final String q, final Map<String, Object> doc) {
         final CapturingJsonApiManager manager = new CapturingJsonApiManager();
         ComponentUtil.register(new SearchHelper() {
             @Override
             public long scrollSearch(final SearchRequestParams params, final BooleanFunction<Map<String, Object>> cursor,
                     final OptionalThing<FessUserBean> userBean) {
                 manager.scrolled = true;
+                if (doc != null) {
+                    cursor.apply(doc);
+                }
                 return 0;
             }
         }, "searchHelper");
         final MockletServletContextImpl servletContext = new MockletServletContextImpl("/fess");
         final MockletHttpServletRequestImpl request = new MockletHttpServletRequestImpl(servletContext, "/json/documents/all");
         request.setParameter("q", q);
-        manager.processScrollSearchRequest(request, new MockletHttpServletResponseImpl(request), null);
+        final MockletHttpServletResponseImpl response = new MockletHttpServletResponseImpl(request);
+        manager.processScrollSearchRequest(request, response, null);
+        manager.output = response.getResponseString();
         return manager;
     }
 
@@ -109,6 +130,8 @@ public class JsonApiManagerScrollTest extends UnitWebappTestCase {
         private String message;
 
         private boolean scrolled;
+
+        private String output;
 
         @Override
         protected void writeJsonResponse(final int status, final String body, final String errMsg) {
