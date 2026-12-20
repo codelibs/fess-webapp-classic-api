@@ -50,6 +50,16 @@ public class VirtualHostTagTest extends UnitWebappTestCase {
             public boolean isWebApiPopularWord() {
                 return true;
             }
+
+            @Override
+            public int getApiParamMaxLengthOrDefault() {
+                return 1000;
+            }
+
+            @Override
+            public int getApiParamMaxArraySizeOrDefault() {
+                return 100;
+            }
         });
         ComponentUtil.register(new WebApiManagerFactory(), "webApiManagerFactory");
         ComponentUtil.register(new VirtualHostHelper() {

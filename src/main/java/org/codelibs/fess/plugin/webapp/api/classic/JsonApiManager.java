@@ -30,6 +30,8 @@ import org.codelibs.core.lang.StringUtil;
 import org.codelibs.fess.Constants;
 import org.codelibs.fess.app.service.FavoriteLogService;
 import org.codelibs.fess.app.service.FavoriteLogService.FavoriteResult;
+import org.codelibs.fess.api.v2.handlers.InvalidRequestParameterException;
+import org.codelibs.fess.api.v2.handlers.V2ParamValidator;
 import org.codelibs.fess.entity.FacetInfo;
 import org.codelibs.fess.entity.GeoInfo;
 import org.codelibs.fess.entity.HighlightInfo;
@@ -520,6 +522,13 @@ public class JsonApiManager extends ClassicJsonApiManager {
             return;
         }
 
+        try {
+            checkPopularWordLimits(request);
+        } catch (final InvalidRequestParameterException e) {
+            writeJsonResponse(1, null, e.getMessage());
+            return;
+        }
+
         final String seed = request.getParameter("seed");
         final String[] labels = request.getParameterValues("labels");
         // the virtual host narrows the result further; it is not one more label to choose from
@@ -561,6 +570,22 @@ public class JsonApiManager extends ClassicJsonApiManager {
 
         writeJsonResponse(status, buf.toString(), err);
 
+    }
+
+    /**
+     * Bounds the input of a popular word request as the v2 API does.
+     *
+     * @param request the HTTP servlet request
+     * @throws InvalidRequestParameterException if a parameter is over its limit
+     */
+    protected void checkPopularWordLimits(final HttpServletRequest request) {
+        final FessConfig fessConfig = ComponentUtil.getFessConfig();
+        final int maxLength = fessConfig.getApiParamMaxLengthOrDefault();
+        final int maxArraySize = fessConfig.getApiParamMaxArraySizeOrDefault();
+        V2ParamValidator.checkMaxLength(request.getParameter("seed"), maxLength, "seed");
+        for (final String name : new String[] { "labels", "fields" }) {
+            V2ParamValidator.checkArray(request.getParameterValues(name), maxArraySize, maxLength, name);
+        }
     }
 
     /**

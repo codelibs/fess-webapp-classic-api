@@ -27,6 +27,8 @@ import org.apache.commons.text.StringEscapeUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.codelibs.core.lang.StringUtil;
+import org.codelibs.fess.api.v2.handlers.InvalidRequestParameterException;
+import org.codelibs.fess.api.v2.handlers.V2ParamValidator;
 import org.codelibs.fess.entity.FacetInfo;
 import org.codelibs.fess.entity.GeoInfo;
 import org.codelibs.fess.entity.HighlightInfo;
@@ -92,6 +94,13 @@ public class SuggestApiManager extends ClassicJsonApiManager {
             return;
         }
 
+        try {
+            checkLimits(request);
+        } catch (final InvalidRequestParameterException e) {
+            writeJsonResponse(1, null, e.getMessage());
+            return;
+        }
+
         int status = 0;
         String errMsg = StringUtil.EMPTY;
         final StringBuilder buf = new StringBuilder(255); // TODO replace response stream
@@ -108,7 +117,9 @@ public class SuggestApiManager extends ClassicJsonApiManager {
             stream(parameter.getSuggestFields()).of(stream -> stream.forEach(builder::addField));
             roleQueryHelper.build(SearchRequestType.SUGGEST).stream().forEach(builder::addRole);
             builder.setSize(parameter.getNum());
-            stream(langs).of(stream -> stream.forEach(builder::addLang));
+            // the suggester analyzes every term in every language
+            stream(langs).of(
+                    stream -> stream.limit(ComponentUtil.getFessConfig().getApiSuggestMaxLanguagesOrDefault()).forEach(builder::addLang));
 
             addTagFilters(builder, parameter.getTags(), ComponentUtil.getVirtualHostHelper().getVirtualHostKey());
 
@@ -170,6 +181,31 @@ public class SuggestApiManager extends ClassicJsonApiManager {
         }
 
         writeJsonResponse(status, buf.toString(), errMsg);
+    }
+
+    /**
+     * Bounds the input of a request as the v2 API does.
+     *
+     * @param request the incoming request
+     * @throws InvalidRequestParameterException if a parameter is over its limit
+     */
+    protected void checkLimits(final HttpServletRequest request) {
+        final FessConfig fessConfig = ComponentUtil.getFessConfig();
+        final int maxLength = fessConfig.getApiParamMaxLengthOrDefault();
+        final int maxArraySize = fessConfig.getApiParamMaxArraySizeOrDefault();
+        final String query = V2ParamValidator.checkMaxLength(request.getParameter("query"), maxLength, "query");
+        final int maxTerms = fessConfig.getApiSuggestMaxTermsOrDefault();
+        if (query != null && query.split("[ \u3000]+").length > maxTerms) {
+            throw new InvalidRequestParameterException("query exceeds the maximum number of values: " + maxTerms);
+        }
+        // fields and tags are comma separated lists
+        for (final String name : new String[] { "fields", "tags" }) {
+            final String value = request.getParameter(name);
+            if (value != null) {
+                V2ParamValidator.checkArray(value.split(","), maxArraySize, maxLength, name);
+            }
+        }
+        V2ParamValidator.checkArray(request.getParameterValues("lang"), maxArraySize, maxLength, "lang");
     }
 
     /**
