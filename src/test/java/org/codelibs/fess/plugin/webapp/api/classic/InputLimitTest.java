@@ -81,6 +81,8 @@ public class InputLimitTest extends UnitWebappTestCase {
     public void test_suggestLimits() {
         final SuggestApiManager manager = new SuggestApiManager();
         manager.checkLimits(request("query", "a b c"));
+        // a leading space does not count as a term
+        manager.checkLimits(request("query", " a b c"));
         for (final HttpServletRequest r : List.of(request("query", "a b c d"), request("query", "abcdefghijk"),
                 request("lang", "en", "ja", "fr"), request("fields", "a,b,c"), request("tags", "abcdefghijk"))) {
             Assertions.assertThrows(InvalidRequestParameterException.class, () -> manager.checkLimits(r));

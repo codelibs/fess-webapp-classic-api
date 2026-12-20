@@ -195,7 +195,7 @@ public class SuggestApiManager extends ClassicJsonApiManager {
         final int maxArraySize = fessConfig.getApiParamMaxArraySizeOrDefault();
         final String query = V2ParamValidator.checkMaxLength(request.getParameter("query"), maxLength, "query");
         final int maxTerms = fessConfig.getApiSuggestMaxTermsOrDefault();
-        if (query != null && query.split("[ \u3000]+").length > maxTerms) {
+        if (query != null && StringUtils.split(query, " \u3000").length > maxTerms) {
             throw new InvalidRequestParameterException("query exceeds the maximum number of values: " + maxTerms);
         }
         // fields and tags are comma separated lists
