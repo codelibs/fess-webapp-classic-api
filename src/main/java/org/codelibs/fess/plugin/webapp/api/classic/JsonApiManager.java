@@ -30,6 +30,8 @@ import org.codelibs.core.lang.StringUtil;
 import org.codelibs.fess.Constants;
 import org.codelibs.fess.app.service.FavoriteLogService;
 import org.codelibs.fess.app.service.FavoriteLogService.FavoriteResult;
+import org.codelibs.fess.api.v2.handlers.InvalidRequestParameterException;
+import org.codelibs.fess.api.v2.handlers.V2ParamValidator;
 import org.codelibs.fess.entity.FacetInfo;
 import org.codelibs.fess.entity.GeoInfo;
 import org.codelibs.fess.entity.HighlightInfo;
@@ -165,9 +167,15 @@ public class JsonApiManager extends ClassicJsonApiManager {
             return;
         }
 
+        if (refuseLongQuery(request)) {
+            return;
+        }
+
         final StringBuilder buf = new StringBuilder(1000);
         request.setAttribute(Constants.SEARCH_LOG_ACCESS_TYPE, Constants.SEARCH_LOG_ACCESS_TYPE_JSON);
         final JsonRequestParams params = new JsonRequestParams(request, fessConfig);
+        // the values of the tag field decode to the name and the owner of every tag on the document
+        final String tagField = fessConfig.getIndexFieldTag();
         try {
             response.setContentType("application/x-ndjson; charset=UTF-8");
             final long count = searchHelper.scrollSearch(params, doc -> {
@@ -176,7 +184,7 @@ public class JsonApiManager extends ClassicJsonApiManager {
                 boolean first2 = true;
                 for (final Map.Entry<String, Object> entry : doc.entrySet()) {
                     final String name = entry.getKey();
-                    if (StringUtil.isNotBlank(name) && entry.getValue() != null) {
+                    if (StringUtil.isNotBlank(name) && entry.getValue() != null && !tagField.equals(name)) {
                         if (!first2) {
                             buf.append(',');
                         } else {
@@ -236,6 +244,24 @@ public class JsonApiManager extends ClassicJsonApiManager {
     }
 
     /**
+     * Refuses a search whose keyword is longer than {@code api.param.max.length}, the limit of the v2 API.
+     * The response is the error response of this API, with a message that names the parameter and the limit,
+     * not the value.
+     *
+     * @param request the HTTP servlet request
+     * @return true if the keyword is too long and the response has been written
+     */
+    protected boolean refuseLongQuery(final HttpServletRequest request) {
+        try {
+            V2ParamValidator.checkMaxLength(request.getParameter("q"), ComponentUtil.getFessConfig().getApiParamMaxLengthOrDefault(), "q");
+            return false;
+        } catch (final InvalidRequestParameterException e) {
+            writeJsonResponse(1, null, e.getMessage());
+            return true;
+        }
+    }
+
+    /**
      * Processes search requests and returns search results in JSON format.
      * Handles query processing, result formatting, faceting, and related content.
      *
@@ -244,6 +270,10 @@ public class JsonApiManager extends ClassicJsonApiManager {
      * @param chain the filter chain
      */
     protected void processSearchRequest(final HttpServletRequest request, final HttpServletResponse response, final FilterChain chain) {
+        if (refuseLongQuery(request)) {
+            return;
+        }
+
         final SearchHelper searchHelper = ComponentUtil.getSearchHelper();
         final FessConfig fessConfig = ComponentUtil.getFessConfig();
         final RelatedQueryHelper relatedQueryHelper = ComponentUtil.getRelatedQueryHelper();
@@ -334,6 +364,8 @@ public class JsonApiManager extends ClassicJsonApiManager {
             buf.append(escapeJson(relatedContents));
             buf.append(',');
             buf.append("\"result\":[");
+            // the values of the tag field decode to the name and the owner of every tag on the document
+            final String tagField = fessConfig.getIndexFieldTag();
             if (!documentItems.isEmpty()) {
                 boolean first1 = true;
                 for (final Map<String, Object> document : documentItems) {
@@ -347,7 +379,7 @@ public class JsonApiManager extends ClassicJsonApiManager {
                     for (final Map.Entry<String, Object> entry : document.entrySet()) {
                         final String name = entry.getKey();
                         if (StringUtil.isNotBlank(name) && entry.getValue() != null
-                                && ComponentUtil.getQueryFieldConfig().isApiResponseField(name)) {
+                                && ComponentUtil.getQueryFieldConfig().isApiResponseField(name) && !tagField.equals(name)) {
                             if (!first2) {
                                 buf.append(',');
                             } else {
@@ -520,6 +552,13 @@ public class JsonApiManager extends ClassicJsonApiManager {
             return;
         }
 
+        try {
+            checkPopularWordLimits(request);
+        } catch (final InvalidRequestParameterException e) {
+            writeJsonResponse(1, null, e.getMessage());
+            return;
+        }
+
         final String seed = request.getParameter("seed");
         final String[] labels = request.getParameterValues("labels");
         // the virtual host narrows the result further; it is not one more label to choose from
@@ -561,6 +600,22 @@ public class JsonApiManager extends ClassicJsonApiManager {
 
         writeJsonResponse(status, buf.toString(), err);
 
+    }
+
+    /**
+     * Bounds the input of a popular word request as the v2 API does.
+     *
+     * @param request the HTTP servlet request
+     * @throws InvalidRequestParameterException if a parameter is over its limit
+     */
+    protected void checkPopularWordLimits(final HttpServletRequest request) {
+        final FessConfig fessConfig = ComponentUtil.getFessConfig();
+        final int maxLength = fessConfig.getApiParamMaxLengthOrDefault();
+        final int maxArraySize = fessConfig.getApiParamMaxArraySizeOrDefault();
+        V2ParamValidator.checkMaxLength(request.getParameter("seed"), maxLength, "seed");
+        for (final String name : new String[] { "labels", "fields" }) {
+            V2ParamValidator.checkArray(request.getParameterValues(name), maxArraySize, maxLength, name);
+        }
     }
 
     /**

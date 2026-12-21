@@ -36,6 +36,7 @@ import org.codelibs.fess.api.BaseApiManager;
 import org.codelibs.fess.app.service.AccessTokenService;
 import org.codelibs.fess.exception.InvalidAccessTokenException;
 import org.codelibs.fess.util.ComponentUtil;
+import org.codelibs.fess.util.LogUtil;
 import org.lastaflute.web.util.LaRequestUtil;
 import org.lastaflute.web.util.LaResponseUtil;
 
@@ -176,7 +177,8 @@ public abstract class ClassicJsonApiManager extends BaseApiManager {
             if (logger.isDebugEnabled()) {
                 logger.debug("[{}] {}", errorCode, stacktraceString.get().replace("\n", "\\n"));
             } else {
-                logger.warn("[{}] {}", errorCode, t.getMessage());
+                // the message can quote a request value
+                logger.warn("[{}] {}", errorCode, LogUtil.sanitize(t.getMessage()));
             }
         }
         writeJsonResponse(status, body, message);

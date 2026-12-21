@@ -16,6 +16,8 @@
 package org.codelibs.fess.plugin.webapp.api.classic;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import org.codelibs.fess.api.WebApiManagerFactory;
@@ -26,6 +28,7 @@ import org.codelibs.fess.helper.RelatedQueryHelper;
 import org.codelibs.fess.helper.SearchHelper;
 import org.codelibs.fess.mylasta.action.FessUserBean;
 import org.codelibs.fess.mylasta.direction.FessConfig;
+import org.codelibs.fess.query.QueryFieldConfig;
 import org.codelibs.fess.util.ComponentUtil;
 import org.codelibs.fess.webapp.classic_api.UnitWebappTestCase;
 import org.dbflute.optional.OptionalThing;
@@ -39,6 +42,8 @@ import org.junit.jupiter.api.TestInfo;
  * against a search helper that fills the render data directly.
  */
 public class JsonApiManagerSearchTest extends UnitWebappTestCase {
+
+    private static final int MAX_LENGTH = 10;
 
     @Override
     protected boolean isSuppressTestCaseTransaction() {
@@ -96,17 +101,52 @@ public class JsonApiManagerSearchTest extends UnitWebappTestCase {
                 manager.body.contains("\"partial\":false,\"timed_out\":false,\"shard_failed\":false"));
     }
 
+    @Test
+    public void test_processSearchRequest_refusesAKeywordOverTheLimit() {
+        final CapturingJsonApiManager manager = search("a".repeat(MAX_LENGTH + 1), data -> {});
+        assertEquals("status", 1, manager.status);
+        assertEquals("q exceeds the maximum length of " + MAX_LENGTH, manager.body);
+        assertFalse("the search must not run", manager.searched);
+    }
+
+    @Test
+    public void test_processSearchRequest_servesAKeywordAtTheLimit() {
+        final CapturingJsonApiManager manager = search("a".repeat(MAX_LENGTH), data -> {});
+        assertEquals("status", 0, manager.status);
+        assertTrue(manager.searched);
+    }
+
+    @Test
+    public void test_processSearchRequest_omitsTheRawTagField_evenWhenItIsAnApiResponseField() {
+        ComponentUtil.register(new QueryFieldConfig() {
+            @Override
+            public boolean isApiResponseField(final String field) {
+                return Set.of("title", "tag").contains(field);
+            }
+        }, "queryFieldConfig");
+        final CapturingJsonApiManager manager =
+                search(data -> data.setDocumentItems(List.of(Map.of("title", "a", "tag", List.of("dGFnMQ:b3duZXI")))));
+        assertEquals("status", 0, manager.status);
+        assertTrue("an ordinary field is returned: " + manager.body, manager.body.contains("\"result\":[{\"title\":\"a\"}]"));
+        assertFalse("the tag field decodes to a tag name and owner: " + manager.body, manager.body.contains("dGFnMQ"));
+    }
+
     private CapturingJsonApiManager search(final Consumer<SearchRenderData> result) {
+        return search("fess", result);
+    }
+
+    private CapturingJsonApiManager search(final String q, final Consumer<SearchRenderData> result) {
+        final CapturingJsonApiManager manager = new CapturingJsonApiManager();
         ComponentUtil.register(new SearchHelper() {
             @Override
             public void search(final SearchRequestParams params, final SearchRenderData data, final OptionalThing<FessUserBean> userBean) {
+                manager.searched = true;
                 data.setDocumentItems(List.of());
                 result.accept(data);
             }
         }, "searchHelper");
         final MockletHttpServletRequestImpl request = new MockletHttpServletRequestImpl(new MockletServletContextImpl("/fess"), "/json");
-        request.setParameter("q", "fess");
-        final CapturingJsonApiManager manager = new CapturingJsonApiManager();
+        request.setParameter("q", q);
         manager.processSearchRequest(request, null, null);
         return manager;
     }
@@ -118,6 +158,8 @@ public class JsonApiManagerSearchTest extends UnitWebappTestCase {
         private int status = -1;
 
         private String body;
+
+        private boolean searched;
 
         @Override
         protected void writeJsonResponse(final int status, final String body, final String errMsg) {
@@ -132,6 +174,16 @@ public class JsonApiManagerSearchTest extends UnitWebappTestCase {
      */
     private static class StubFessConfig extends FessConfig.SimpleImpl {
         private static final long serialVersionUID = 1L;
+
+        @Override
+        public int getApiParamMaxLengthOrDefault() {
+            return MAX_LENGTH;
+        }
+
+        @Override
+        public String getIndexFieldTag() {
+            return "tag";
+        }
 
         @Override
         public Integer getPagingSearchPageStartAsInteger() {
