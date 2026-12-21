@@ -45,6 +45,8 @@ public class JsonApiManagerSearchTest extends UnitWebappTestCase {
 
     private static final int MAX_LENGTH = 10;
 
+    private static final int MAX_ARRAY_SIZE = 2;
+
     @Override
     protected boolean isSuppressTestCaseTransaction() {
         return true;
@@ -117,6 +119,86 @@ public class JsonApiManagerSearchTest extends UnitWebappTestCase {
     }
 
     @Test
+    public void test_processSearchRequest_refusesAnExtraQueryOverTheLimit() {
+        // the query builder drops an ex_q over query.max.length, which would widen the result
+        for (final String[] values : List.of(new String[] { "a".repeat(MAX_LENGTH + 1) },
+                new String[] { "a", "b".repeat(MAX_LENGTH + 1) })) {
+            final CapturingJsonApiManager manager = searchWith(request -> request.setParameter("ex_q", values));
+            assertEquals("status", 1, manager.status);
+            assertEquals("ex_q exceeds the maximum length of " + MAX_LENGTH, manager.body);
+            assertFalse("the search must not run", manager.searched);
+        }
+    }
+
+    @Test
+    public void test_processSearchRequest_servesAnExtraQueryAtTheLimit() {
+        final String filter = "a".repeat(MAX_LENGTH);
+        final CapturingJsonApiManager manager = searchWith(request -> request.setParameter("ex_q", new String[] { filter }));
+        assertEquals("status", 0, manager.status);
+        assertTrue(manager.searched);
+        assertEquals(List.of(filter), List.of(manager.params.getExtraQueries()));
+    }
+
+    @Test
+    public void test_processSearchRequest_refusesMoreExtraQueriesThanTheLimit() {
+        final CapturingJsonApiManager manager = searchWith(request -> request.setParameter("ex_q", values(MAX_ARRAY_SIZE + 1)));
+        assertEquals("status", 1, manager.status);
+        assertEquals("ex_q exceeds the maximum number of values: " + MAX_ARRAY_SIZE, manager.body);
+        assertFalse("the search must not run", manager.searched);
+    }
+
+    @Test
+    public void test_processSearchRequest_servesAsManyExtraQueriesAsTheLimit() {
+        final CapturingJsonApiManager manager = searchWith(request -> request.setParameter("ex_q", values(MAX_ARRAY_SIZE)));
+        assertEquals("status", 0, manager.status);
+        assertTrue(manager.searched);
+        assertEquals(MAX_ARRAY_SIZE, manager.params.getExtraQueries().length);
+    }
+
+    @Test
+    public void test_processSearchRequest_refusesAConditionOverTheLimit() {
+        // the query builder drops each of these, not shortens it, when it is over query.max.length; any other as.* is bounded too
+        for (final String name : List.of("as.q", "as.epq", "as.oq", "as.nq", "as.filetype", "as.sitesearch", "as.timestamp", "as.other")) {
+            final CapturingJsonApiManager manager = searchWith(request -> request.setParameter(name, "a".repeat(MAX_LENGTH + 1)));
+            assertEquals(name, 1, manager.status);
+            assertEquals(name + " exceeds the maximum length of " + MAX_LENGTH, manager.body);
+            assertFalse("the search must not run: " + name, manager.searched);
+        }
+    }
+
+    @Test
+    public void test_processSearchRequest_refusesAConditionValueOverTheLimit_amongSeveral() {
+        final CapturingJsonApiManager manager =
+                searchWith(request -> request.setParameter("as.q", new String[] { "a", "b".repeat(MAX_LENGTH + 1) }));
+        assertEquals("status", 1, manager.status);
+        assertEquals("as.q exceeds the maximum length of " + MAX_LENGTH, manager.body);
+        assertFalse("the search must not run", manager.searched);
+    }
+
+    @Test
+    public void test_processSearchRequest_servesAConditionAtTheLimit() {
+        final String condition = "a".repeat(MAX_LENGTH);
+        final CapturingJsonApiManager manager = searchWith(request -> request.setParameter("as.q", condition));
+        assertEquals("status", 0, manager.status);
+        assertTrue(manager.searched);
+        assertEquals(List.of(condition), List.of(manager.params.getConditions().get("q")));
+    }
+
+    @Test
+    public void test_processSearchRequest_leavesAnOrdinaryRequestUntouched() {
+        final CapturingJsonApiManager manager = searchWith(request -> {
+            request.setParameter("ex_q", new String[] { "ext:pdf", "label:a" });
+            request.setParameter("as.q", "word");
+            request.setParameter("as.filetype", "pdf");
+        });
+        assertEquals("status", 0, manager.status);
+        assertTrue(manager.searched);
+        assertEquals(List.of("ext:pdf", "label:a"), List.of(manager.params.getExtraQueries()));
+        assertEquals(List.of("word"), List.of(manager.params.getConditions().get("q")));
+        assertEquals(List.of("pdf"), List.of(manager.params.getConditions().get("filetype")));
+    }
+
+    @Test
     public void test_processSearchRequest_omitsTheRawTagField_evenWhenItIsAnApiResponseField() {
         ComponentUtil.register(new QueryFieldConfig() {
             @Override
@@ -136,17 +218,34 @@ public class JsonApiManagerSearchTest extends UnitWebappTestCase {
     }
 
     private CapturingJsonApiManager search(final String q, final Consumer<SearchRenderData> result) {
+        return search(request -> request.setParameter("q", q), result);
+    }
+
+    private CapturingJsonApiManager searchWith(final Consumer<MockletHttpServletRequestImpl> parameters) {
+        return search(request -> {
+            request.setParameter("q", "fess");
+            parameters.accept(request);
+        }, data -> {});
+    }
+
+    private static String[] values(final int count) {
+        return java.util.stream.IntStream.range(0, count).mapToObj(i -> "v" + i).toArray(String[]::new);
+    }
+
+    private CapturingJsonApiManager search(final Consumer<MockletHttpServletRequestImpl> parameters,
+            final Consumer<SearchRenderData> result) {
         final CapturingJsonApiManager manager = new CapturingJsonApiManager();
         ComponentUtil.register(new SearchHelper() {
             @Override
             public void search(final SearchRequestParams params, final SearchRenderData data, final OptionalThing<FessUserBean> userBean) {
                 manager.searched = true;
+                manager.params = params;
                 data.setDocumentItems(List.of());
                 result.accept(data);
             }
         }, "searchHelper");
         final MockletHttpServletRequestImpl request = new MockletHttpServletRequestImpl(new MockletServletContextImpl("/fess"), "/json");
-        request.setParameter("q", q);
+        parameters.accept(request);
         manager.processSearchRequest(request, null, null);
         return manager;
     }
@@ -160,6 +259,8 @@ public class JsonApiManagerSearchTest extends UnitWebappTestCase {
         private String body;
 
         private boolean searched;
+
+        private SearchRequestParams params;
 
         @Override
         protected void writeJsonResponse(final int status, final String body, final String errMsg) {
@@ -178,6 +279,11 @@ public class JsonApiManagerSearchTest extends UnitWebappTestCase {
         @Override
         public int getApiParamMaxLengthOrDefault() {
             return MAX_LENGTH;
+        }
+
+        @Override
+        public int getApiParamMaxArraySizeOrDefault() {
+            return MAX_ARRAY_SIZE;
         }
 
         @Override

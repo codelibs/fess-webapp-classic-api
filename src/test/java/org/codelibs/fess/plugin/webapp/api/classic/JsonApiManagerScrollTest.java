@@ -17,6 +17,7 @@ package org.codelibs.fess.plugin.webapp.api.classic;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import org.codelibs.fess.api.WebApiManagerFactory;
 import org.codelibs.fess.entity.SearchRequestParams;
@@ -39,6 +40,8 @@ import org.junit.jupiter.api.TestInfo;
 public class JsonApiManagerScrollTest extends UnitWebappTestCase {
 
     private static final int MAX_LENGTH = 10;
+
+    private static final int MAX_ARRAY_SIZE = 2;
 
     @Override
     protected boolean isSuppressTestCaseTransaction() {
@@ -66,6 +69,11 @@ public class JsonApiManagerScrollTest extends UnitWebappTestCase {
             }
 
             @Override
+            public int getApiParamMaxArraySizeOrDefault() {
+                return MAX_ARRAY_SIZE;
+            }
+
+            @Override
             public String getIndexFieldTag() {
                 return "tag";
             }
@@ -90,6 +98,46 @@ public class JsonApiManagerScrollTest extends UnitWebappTestCase {
     }
 
     @Test
+    public void test_processScrollSearchRequest_refusesAnExtraQueryOverTheLimit() {
+        final CapturingJsonApiManager manager =
+                scroll(request -> request.setParameter("ex_q", new String[] { "a", "b".repeat(MAX_LENGTH + 1) }));
+        assertEquals("status", 1, manager.status);
+        assertEquals("ex_q exceeds the maximum length of " + MAX_LENGTH, manager.message);
+        assertFalse("the search must not run", manager.scrolled);
+    }
+
+    @Test
+    public void test_processScrollSearchRequest_refusesMoreExtraQueriesThanTheLimit() {
+        final CapturingJsonApiManager manager = scroll(request -> request.setParameter("ex_q", new String[] { "a", "b", "c" }));
+        assertEquals("status", 1, manager.status);
+        assertEquals("ex_q exceeds the maximum number of values: " + MAX_ARRAY_SIZE, manager.message);
+        assertFalse("the search must not run", manager.scrolled);
+    }
+
+    @Test
+    public void test_processScrollSearchRequest_scrollsExtraQueriesAtBothLimits() {
+        final CapturingJsonApiManager manager =
+                scroll(request -> request.setParameter("ex_q", new String[] { "a".repeat(MAX_LENGTH), "b".repeat(MAX_LENGTH) }));
+        assertTrue(manager.scrolled);
+        assertEquals("status", -1, manager.status);
+    }
+
+    @Test
+    public void test_processScrollSearchRequest_refusesAConditionOverTheLimit() {
+        final CapturingJsonApiManager manager = scroll(request -> request.setParameter("as.q", "a".repeat(MAX_LENGTH + 1)));
+        assertEquals("status", 1, manager.status);
+        assertEquals("as.q exceeds the maximum length of " + MAX_LENGTH, manager.message);
+        assertFalse("the search must not run", manager.scrolled);
+    }
+
+    @Test
+    public void test_processScrollSearchRequest_scrollsAConditionAtTheLimit() {
+        final CapturingJsonApiManager manager = scroll(request -> request.setParameter("as.q", "a".repeat(MAX_LENGTH)));
+        assertTrue(manager.scrolled);
+        assertEquals("status", -1, manager.status);
+    }
+
+    @Test
     public void test_processScrollSearchRequest_omitsTheRawTagField() {
         final CapturingJsonApiManager manager = scroll("fess", Map.of("title", "a", "tag", List.of("dGFnMQ:b3duZXI")));
         assertEquals("{\"title\":\"a\"}\n", manager.output);
@@ -99,7 +147,18 @@ public class JsonApiManagerScrollTest extends UnitWebappTestCase {
         return scroll(q, null);
     }
 
+    private CapturingJsonApiManager scroll(final Consumer<MockletHttpServletRequestImpl> parameters) {
+        return scroll(request -> {
+            request.setParameter("q", "fess");
+            parameters.accept(request);
+        }, null);
+    }
+
     private CapturingJsonApiManager scroll(final String q, final Map<String, Object> doc) {
+        return scroll(request -> request.setParameter("q", q), doc);
+    }
+
+    private CapturingJsonApiManager scroll(final Consumer<MockletHttpServletRequestImpl> parameters, final Map<String, Object> doc) {
         final CapturingJsonApiManager manager = new CapturingJsonApiManager();
         ComponentUtil.register(new SearchHelper() {
             @Override
@@ -114,7 +173,7 @@ public class JsonApiManagerScrollTest extends UnitWebappTestCase {
         }, "searchHelper");
         final MockletServletContextImpl servletContext = new MockletServletContextImpl("/fess");
         final MockletHttpServletRequestImpl request = new MockletHttpServletRequestImpl(servletContext, "/json/documents/all");
-        request.setParameter("q", q);
+        parameters.accept(request);
         final MockletHttpServletResponseImpl response = new MockletHttpServletResponseImpl(request);
         manager.processScrollSearchRequest(request, response, null);
         manager.output = response.getResponseString();
