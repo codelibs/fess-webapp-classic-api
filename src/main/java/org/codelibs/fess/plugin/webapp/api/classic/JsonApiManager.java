@@ -167,7 +167,7 @@ public class JsonApiManager extends ClassicJsonApiManager {
             return;
         }
 
-        if (refuseLongQuery(request)) {
+        if (refuseOverLimitParams(request)) {
             return;
         }
 
@@ -244,16 +244,30 @@ public class JsonApiManager extends ClassicJsonApiManager {
     }
 
     /**
-     * Refuses a search whose keyword is longer than {@code api.param.max.length}, the limit of the v2 API.
+     * Refuses a search whose parameters are over the limits of the v2 API: a keyword ({@code q}), an extra query
+     * ({@code ex_q}) or an advanced search condition ({@code as.*}) longer than {@code api.param.max.length}, or
+     * more than {@code api.param.max.array.size} extra queries. The query builder drops an extra query or a condition
+     * longer than {@code query.max.length}, which would return a wider result than the one asked for.
      * The response is the error response of this API, with a message that names the parameter and the limit,
      * not the value.
      *
      * @param request the HTTP servlet request
-     * @return true if the keyword is too long and the response has been written
+     * @return true if a parameter is over its limit and the response has been written
      */
-    protected boolean refuseLongQuery(final HttpServletRequest request) {
+    protected boolean refuseOverLimitParams(final HttpServletRequest request) {
         try {
-            V2ParamValidator.checkMaxLength(request.getParameter("q"), ComponentUtil.getFessConfig().getApiParamMaxLengthOrDefault(), "q");
+            final FessConfig fessConfig = ComponentUtil.getFessConfig();
+            final int maxLength = fessConfig.getApiParamMaxLengthOrDefault();
+            V2ParamValidator.checkMaxLength(request.getParameter("q"), maxLength, "q");
+            V2ParamValidator.checkArray(request.getParameterValues("ex_q"), fessConfig.getApiParamMaxArraySizeOrDefault(), maxLength,
+                    "ex_q");
+            for (final Map.Entry<String, String[]> entry : request.getParameterMap().entrySet()) {
+                if (entry.getKey().startsWith("as.")) {
+                    for (final String value : entry.getValue()) {
+                        V2ParamValidator.checkMaxLength(value, maxLength, entry.getKey());
+                    }
+                }
+            }
             return false;
         } catch (final InvalidRequestParameterException e) {
             writeJsonResponse(1, null, e.getMessage());
@@ -270,7 +284,7 @@ public class JsonApiManager extends ClassicJsonApiManager {
      * @param chain the filter chain
      */
     protected void processSearchRequest(final HttpServletRequest request, final HttpServletResponse response, final FilterChain chain) {
-        if (refuseLongQuery(request)) {
+        if (refuseOverLimitParams(request)) {
             return;
         }
 
